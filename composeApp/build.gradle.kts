@@ -1,3 +1,10 @@
+import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,6 +13,84 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     kotlin("plugin.serialization") version "2.3.20"
+}
+
+abstract class GenerateSecretsTask : DefaultTask() {
+    @get:Input
+    abstract val tmdbAccessToken: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val token = tmdbAccessToken.get().trim()
+        if (token.isEmpty()) {
+            throw GradleException(
+                "Missing TMDB_ACCESS_TOKEN. Add it to local.properties, pass -PTMDB_ACCESS_TOKEN=..., or set the TMDB_ACCESS_TOKEN environment variable."
+            )
+        }
+
+        val secretsFile = outputDirectory
+            .file("com/example/movies/data/network/Secrets.kt")
+            .get()
+            .asFile
+
+        secretsFile.parentFile.mkdirs()
+        secretsFile.writeText(
+            """
+            |package com.example.movies.data.network
+            |
+            |internal object Secrets {
+            |    const val TMDB_ACCESS_TOKEN = ${token.toKotlinStringLiteral()}
+            |}
+            |""".trimMargin()
+        )
+    }
+
+    private fun String.toKotlinStringLiteral(): String = buildString {
+        append('"')
+        this@toKotlinStringLiteral.forEach { char ->
+            when (char) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '$' -> {
+                    append('\\')
+                    append('$')
+                }
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(char)
+            }
+        }
+        append('"')
+    }
+}
+
+val tmdbAccessTokenProvider = providers.gradleProperty("TMDB_ACCESS_TOKEN")
+    .orElse(providers.environmentVariable("TMDB_ACCESS_TOKEN"))
+    .orElse(
+        providers.provider {
+            val localPropertiesFile = rootProject.file("local.properties")
+            if (!localPropertiesFile.isFile) {
+                ""
+            } else {
+                Properties().apply {
+                    localPropertiesFile.inputStream().use(::load)
+                }.let { properties ->
+                    properties.getProperty("TMDB_ACCESS_TOKEN")
+                        ?: properties.getProperty("tmdb.token", "")
+                }
+            }
+        }
+    )
+
+val generatedSecretsDir = layout.buildDirectory.dir("generated/source/secrets/commonMain/kotlin")
+
+val generateSecrets by tasks.registering(GenerateSecretsTask::class) {
+    tmdbAccessToken.set(tmdbAccessTokenProvider)
+    outputDirectory.set(generatedSecretsDir)
 }
 
 kotlin {
@@ -26,6 +111,10 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generatedSecretsDir)
+        }
+
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.activity.compose)
@@ -81,6 +170,12 @@ kotlin {
     }
 }
 
+tasks.matching { task ->
+    task.name.startsWith("compile") && task.name.contains("Kotlin")
+}.configureEach {
+    dependsOn(generateSecrets)
+}
+
 android {
     namespace = "com.example.movies"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -111,4 +206,3 @@ android {
 dependencies {
     debugImplementation(libs.compose.uiTooling)
 }
-

@@ -23,7 +23,6 @@ import kotlinx.serialization.json.Json
 
 
 private const val BASE_URL = "https://api.themoviedb.org"
-const val IMAGE_BASE_URL = "https://image.tmdb.org/t/p"
 
 class KtorClient {
     private val client = HttpClient {
@@ -41,7 +40,7 @@ class KtorClient {
             bearer {
                 loadTokens {
                     BearerTokens(
-                        accessToken = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIwZDI1ZTExOWIwODBkNzMyNjMyZWVjMTM2MmEyMzZhYyIsIm5iZiI6MTcyNTI5MjUwOC4xNDUsInN1YiI6IjY2ZDVkZmRjNmM0MjFkZGMzNDZhYjk4ZSIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.8FTFZLuCZkgj2gR8hWP5MNGhxJnPdio2QGIzEfLGPWY",
+                        accessToken = Secrets.TMDB_ACCESS_TOKEN,
                         refreshToken = ""
                     )
                 }
